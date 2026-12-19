@@ -1,0 +1,36 @@
+name: Tesla partner registration
+on:
+  workflow_dispatch:
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Register domain in EU region
+        env:
+          TESLA_CLIENT_ID: 62604e04-d552-4bec-bfa4-460f550d68d5
+          TESLA_CLIENT_SECRET: ${{ secrets.TESLA_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          token_json=$(curl -sS -X POST 'https://fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3/token' \
+            -H 'Content-Type: application/x-www-form-urlencoded' \
+            --data-urlencode 'grant_type=client_credentials' \
+            --data-urlencode "client_id=$TESLA_CLIENT_ID" \
+            --data-urlencode "client_secret=$TESLA_CLIENT_SECRET" \
+            --data-urlencode 'audience=https://fleet-api.prd.eu.vn.cloud.tesla.com' \
+            --data-urlencode 'scope=openid vehicle_device_data vehicle_cmds vehicle_charging_cmds')
+          token=$(printf '%s' "$token_json" | jq -r '.access_token // empty')
+          if [ -z "$token" ]; then
+            echo 'Token request failed:'
+            printf '%s' "$token_json" | jq 'del(.access_token, .refresh_token)'
+            exit 1
+          fi
+          echo 'Partner token obtained.'
+          http_code=$(curl -sS -o /tmp/register.json -w '%{http_code}' -X POST \
+            'https://fleet-api.prd.eu.vn.cloud.tesla.com/api/1/partner_accounts' \
+            -H 'Content-Type: application/json' \
+            -H "Authorization: Bearer $token" \
+            -d '{"domain":"eniopolvora.github.io"}')
+          echo "Register HTTP $http_code"
+          cat /tmp/register.json
+          echo
+          test "$http_code" -ge 200 -a "$http_code" -lt 300
